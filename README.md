@@ -45,6 +45,16 @@ Awake runs offline. It reads Windows power status and, when you open the picker,
 
 Awake uses the documented `PowerCreateRequest`, `PowerSetRequest` and `PowerClearRequest` APIs with a process-owned handle. An active request is not a guarantee: manual sleep, locking, screen savers, lid actions, critical battery, policy and Modern Standby restrictions still apply. While running, a worker checks battery and process conditions about once a second even when minimized. Timers use elapsed time; a clock adjustment can shorten but never extend an **Until time** session. A skipped daylight-saving time is rejected. The app never automatically starts or restores a session.
 
+## Worksets and offline guide
+
+Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
+saved worksets and the built-in guide. Press Enter to open the first matching page.
+Choose **Build**, add pages in the order you use them, rearrange the steps and
+save a named workset. Reopen it under **Saved** and choose a step to go there.
+Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
+it never automatically runs a command. Up to 24 worksets are stored locally in
+`worksets.txt` alongside appearance settings.
+
 ## Build from source
 
 Use current stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools and a Windows SDK (including `rc.exe`). Install the matching Rust target and MSVC libraries for a cross-build. From PowerShell at the repository root:
