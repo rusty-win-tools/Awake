@@ -1,0 +1,72 @@
+<p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Awake: Keep your PC awake for just as long as you need"></p>
+<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Awake</h1>
+<p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#start-a-session">Start a session</a> &middot; <a href="#keyboard-shortcuts">Shortcuts</a> &middot; <a href="#privacy-and-limits">Privacy</a> &middot; <a href="#build-from-source">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Awake/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
+
+Keep a Windows PC awake for a presentation, download or long-running job. Awake asks Windows to postpone **idle** sleep only when you start a session. It does not change power plans, send fake input, unlock the PC or install a service.
+
+## Windows downloads
+
+Sign in to GitHub with access to this repository. Check **Settings > System > About > System type** if you're unsure which file to use.
+
+| Your PC | Installer | Portable |
+| --- | --- | --- |
+| Intel or AMD (x64) | [Install x64](https://github.com/rusty-win-tools/Awake/releases/latest/download/Awake-windows-x64.msi) | [x64 ZIP](https://github.com/rusty-win-tools/Awake/releases/latest/download/Awake-windows-x64.zip) |
+| Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Awake/releases/latest/download/Awake-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Awake/releases/latest/download/Awake-windows-arm64.zip) |
+
+- **Installer:** Close the app before updating. Run the MSI, then open **Rusty Awake** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
+- **Portable:** Extract the ZIP to a folder and run `Awake.exe`. No setup is required.
+
+The [latest release](https://github.com/rusty-win-tools/Awake/releases/latest) includes standalone executables and checksums.
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt`.
+
+Use Windows 10 or 11. If the app is already running, use its taskbar button.
+
+## Start a session
+
+1. Choose **PC only** to allow normal display sleep, or **PC + screen** to request that the display stay on as well.
+2. Select **Timer** and a preset or enter 1–1440 whole minutes. **Until time** uses the next occurrence of a local 24-hour time (`HH:MM`); check the date in the preview. **No timer** runs until you stop, exit or meet a stop condition.
+3. Optionally use **Choose app** to stop when one specific process exits. Filter by executable name or PID. If an app uses multiple processes, pick the one doing the work. Closing a window may leave that process running; a restart counts as an exit.
+4. Choose a battery rule. By default the session stops at **20% or less on battery**, not while plugged in. You can change the threshold, require external power or turn the rule off. A rule also blocks or ends the session if Windows can't verify the status it needs.
+5. Click **Start session**. The first stop condition wins. You can minimize Awake, change the screen request, or add 15 minutes to a timer up to 24 hours total. **Stop now** or closing Awake releases the request; it doesn't force the PC to sleep. **Recent** shows the last 20 completed sessions and why they ended.
+
+## Keyboard shortcuts
+
+| Shortcut in Awake | Action |
+| --- | --- |
+| Ctrl+Enter | Start on the Session page |
+| Ctrl+. | Stop from any page |
+| Ctrl+E | Extend a timer by 15 minutes |
+| Ctrl+F / F5 | Search / refresh the process picker |
+| Ctrl+B | Toggle the sidebar |
+
+## Privacy and limits
+
+Awake runs offline. It reads Windows power status and, when you open the picker, checks accessible processes in your Windows session by name, PID and creation time. Protected processes may be unavailable. Selections and session history stay in memory. `%LOCALAPPDATA%\Rusty\Awake` holds only appearance preferences and a single-instance lock. No account, telemetry or network access is required.
+
+Awake uses the documented `PowerCreateRequest`, `PowerSetRequest` and `PowerClearRequest` APIs with a process-owned handle. An active request is not a guarantee: manual sleep, locking, screen savers, lid actions, critical battery, policy and Modern Standby restrictions still apply. While running, a worker checks battery and process conditions about once a second even when minimized. Timers use elapsed time; a clock adjustment can shorten but never extend an **Until time** session. A skipped daylight-saving time is rejected. The app never automatically starts or restores a session.
+
+## Build from source
+
+Use current stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools and a Windows SDK (including `rc.exe`). Install the matching Rust target and MSVC libraries for a cross-build. From PowerShell at the repository root:
+
+```powershell
+cargo test --locked
+.\release.ps1
+# Or select the target explicitly:
+.\release.ps1 -Architecture arm64
+```
+
+The tests simulate power requests, process exits, clock changes and battery events. They don't acquire a Windows power hold. Release output goes to `dist`.
+
+### Build the Windows installer
+
+From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+
+```powershell
+.\release.ps1 -Architecture x64
+.\installer\build.ps1 -Architecture x64
+```
+
+Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
+in a temporary folder and checks the packaged executable against the ZIP before writing
+the MSI to `dist`.
