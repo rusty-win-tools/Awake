@@ -6,7 +6,7 @@ Keep a Windows PC awake for a presentation, download or long-running job. Awake 
 
 ## Windows downloads
 
-Sign in to GitHub with access to this repository. Check **Settings > System > About > System type** if you're unsure which file to use.
+Choose the download that matches **Settings > System > About > System type**. No GitHub account is required.
 
 | Your PC | Installer | Portable |
 | --- | --- | --- |
@@ -17,7 +17,9 @@ Sign in to GitHub with access to this repository. Check **Settings > System > Ab
 - **Portable:** Extract the ZIP to a folder and run `Awake.exe`. No setup is required.
 
 The [latest release](https://github.com/rusty-win-tools/Awake/releases/latest) includes standalone executables and checksums.
-To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt`.
+To verify an MSI, ZIP or EXE, open PowerShell in your download folder and run
+`Get-FileHash .\Awake-windows-x64.msi -Algorithm SHA256`, replacing the filename with yours.
+Compare the hash with the entry for that filename in `SHA256SUMS.txt` from the same release.
 
 Use Windows 10 or 11. If the app is already running, use its taskbar button.
 
@@ -44,6 +46,16 @@ Use Windows 10 or 11. If the app is already running, use its taskbar button.
 Awake runs offline. It reads Windows power status and, when you open the picker, checks accessible processes in your Windows session by name, PID and creation time. Protected processes may be unavailable. Selections and session history stay in memory. `%LOCALAPPDATA%\Rusty\Awake` holds only appearance preferences and a single-instance lock. No account, telemetry or network access is required.
 
 Awake uses the documented `PowerCreateRequest`, `PowerSetRequest` and `PowerClearRequest` APIs with a process-owned handle. An active request is not a guarantee: manual sleep, locking, screen savers, lid actions, critical battery, policy and Modern Standby restrictions still apply. While running, a worker checks battery and process conditions about once a second even when minimized. Timers use elapsed time; a clock adjustment can shorten but never extend an **Until time** session. A skipped daylight-saving time is rejected. The app never automatically starts or restores a session.
+
+## Worksets and offline guide
+
+Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
+saved worksets and the built-in guide. Press Enter to open the first matching page.
+Choose **Build**, add pages in the order you use them, rearrange the steps and
+save a named workset. Reopen it under **Saved** and choose a step to go there.
+Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
+it never automatically runs a command. Up to 24 worksets are stored locally in
+`worksets.txt` alongside appearance settings.
 
 ## Build from source
 
