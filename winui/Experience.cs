@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
 
@@ -19,38 +20,70 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    private static StackPanel Actions(params UIElement[] items)
+    private static Grid Beside(FrameworkElement content, FrameworkElement action)
     {
-        var row = Stack(items);
-        row.Orientation = Orientation.Horizontal;
-        row.Spacing = 8;
+        var row = RustyUi.Cells((content, 1), (action, 1));
+        row.ColumnDefinitions[1].Width = GridLength.Auto;
         return row;
     }
 
-    private static TextBlock Note(string body) => new() { Text = body, TextWrapping = TextWrapping.Wrap };
+    private static TextBlock Note(string body, bool muted = false, bool numeric = false)
+    {
+        var note = RustyUi.Cell(body, numeric, muted);
+        note.TextWrapping = TextWrapping.Wrap;
+        note.TextTrimming = TextTrimming.None;
+        return note;
+    }
+
     private static string Text(JsonElement value, string key) => value.GetProperty(key).GetString() ?? "";
     private static bool Flag(JsonElement value, string key) => value.GetProperty(key).GetBoolean();
     private static string Mode(bool screen) => screen ? "PC + screen" : "PC only";
 
-    private static Grid Pair(FrameworkElement left, FrameworkElement right)
+    private static Grid SessionColumns(FrameworkElement started, FrameworkElement request,
+        FrameworkElement reason, FrameworkElement duration)
     {
-        var layout = new Grid { ColumnSpacing = 16, RowSpacing = 12 };
-        layout.ColumnDefinitions.Add(new ColumnDefinition());
-        layout.ColumnDefinitions.Add(new ColumnDefinition());
-        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetColumn(right, 1);
-        layout.Children.Add(left);
-        layout.Children.Add(right);
-        layout.SizeChanged += (_, e) =>
+        var columns = RustyUi.Cells((started, 1.65), (request, 1.25), (reason, 2.9), (duration, 1));
+        columns.ColumnDefinitions[3].MinWidth = 76;
+        return columns;
+    }
+
+    private static Grid SessionRow(JsonElement row)
+    {
+        var started = Note(Text(row, "started").Replace(" · ", "\n"));
+        var request = Note(Mode(Flag(row, "screen")));
+        var reason = Stack(Note(Text(row, "reason")));
+        reason.Spacing = 2;
+        reason.VerticalAlignment = VerticalAlignment.Center;
+        if (Text(row, "process") is { Length: > 0 } process)
+            reason.Children.Add(Note($"Watched {process}", muted: true));
+        var duration = RustyUi.Cell(Text(row, "elapsed"), numeric: true);
+        duration.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        var entry = SessionColumns(started, request, reason, duration);
+        entry.Margin = new(12, 0, 12, 0);
+        return entry;
+    }
+
+    private static Grid GuideContent()
+    {
+        var shortcuts = Stack(Heading("Keyboard"));
+        foreach (var (keys, action) in new[]
         {
-            bool narrow = e.NewSize.Width < 690;
-            Grid.SetColumnSpan(left, narrow ? 2 : 1);
-            Grid.SetColumnSpan(right, narrow ? 2 : 1);
-            Grid.SetColumn(right, narrow ? 0 : 1);
-            Grid.SetRow(right, narrow ? 1 : 0);
-        };
-        return layout;
+            ("Ctrl+Enter", "Start on Session"), ("Ctrl+.", "Stop from any page"),
+            ("Ctrl+E", "Add 15 minutes to a timer"), ("Ctrl+F", "Find a running app"),
+            ("F5", "Refresh"), ("Ctrl+1–3", "Switch pages"), ("Ctrl+B", "Toggle sidebar")
+        })
+            shortcuts.Children.Add(RustyUi.Cells((Note(keys, muted: true), 1), (Note(action), 2.25)));
+
+        var rules = Card(Stack(Heading("Power requests"),
+            Note("PC only prevents automatic idle sleep. PC + screen also asks Windows to keep the display on. Minimize to keep running. Stopping or closing Awake releases the request without forcing sleep."),
+            Note("Manual sleep, screen savers, lid actions, policy, critical battery and Modern Standby can still override the request. Awake never changes your power plan or simulates activity.", muted: true),
+            Heading("The first stop condition wins"),
+            Note("Set a 1–1440 minute timer or choose the next local time, even tomorrow. Skipped times are rejected. Moving the clock back never extends an active request."),
+            Note("With No timer selected, a session can run indefinitely. Battery protection stops the session if Windows cannot verify the power information it needs. Percentage limits only apply on battery.")));
+        var usingApps = Card(Stack(Heading("App exit"),
+            Note("Choose the exact name and PID in this Windows session. Protected processes may be unavailable."),
+            Note("Closing a window may leave the process running. A restart counts as an exit. Choose the new instance to watch it again.", muted: true)));
+        return RustyUi.Pair(rules, Stack(Card(shortcuts), usingApps), 686, 1.12);
     }
 
     private async Task<JsonElement?> ChooseAppAsync(JsonElement? prior)
@@ -61,12 +94,18 @@ public sealed partial class MainWindow
         {
             var find = new TextBox { PlaceholderText = "Find executable name or PID · Ctrl+F" };
             AutomationProperties.SetName(find, "Find executable name or PID");
-            var list = new ListView { Height = Math.Clamp(Root.ActualHeight - 385, 120, 260) };
+            var list = new ListView
+            {
+                ItemTemplate = (DataTemplate)new ProcessRows()["ProcessRow"],
+                ItemContainerStyle = StyleFor("ResultItem")
+            };
             AutomationProperties.SetName(list, "Running apps in this Windows session");
-            var status = Note("Checking available processes…");
+            var columns = RustyUi.Cells((Caption("Executable"), 3), (RustyUi.Cell("PID", numeric: true, muted: true), 1));
+            columns.Margin = new(12, 0, 14, 0);
+            var status = Note("Checking available processes…", muted: true);
             var chooser = new ContentDialog
             {
-                XamlRoot = Root.XamlRoot, Title = "Stop when an app exits", PrimaryButtonText = "Use app",
+                XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = "Stop when an app exits", PrimaryButtonText = "Use app",
                 CloseButtonText = "Cancel", IsPrimaryButtonEnabled = false
             };
             var available = Array.Empty<JsonElement>();
@@ -82,7 +121,9 @@ public sealed partial class MainWindow
                 matches = available.Where(item => Text(item, "name").Contains(query, StringComparison.OrdinalIgnoreCase)
                     || item.GetProperty("pid").ToString().Contains(query, StringComparison.Ordinal)).ToArray();
                 chooser.IsPrimaryButtonEnabled = false;
-                list.ItemsSource = matches.Select(item => $"{Text(item, "name")}   ·   PID {item.GetProperty("pid")}").ToArray();
+                list.SelectedIndex = -1;
+                list.ItemsSource = matches.Select(item => new ProcessLine(Text(item, "name"), item.GetProperty("pid").ToString())).ToArray();
+                columns.Visibility = list.Visibility = ShowIf(matches.Length > 0);
                 if (prior is { } chosen)
                 {
                     int index = Array.FindIndex(matches, item =>
@@ -92,7 +133,12 @@ public sealed partial class MainWindow
                     list.SelectedIndex = index;
                     if (index >= 0) list.ScrollIntoView(list.SelectedItem);
                 }
-                status.Text = matches.Length == 0 ? "No matches. Try a different name or refresh." : $"{matches.Length} of {available.Length} available";
+                status.Text = matches.Length switch
+                {
+                    0 when available.Length == 0 => "No processes available. Refresh to check again.",
+                    0 => "No matches. Clear the filter or refresh the process list.",
+                    _ => $"{matches.Length} of {available.Length} available"
+                };
             }
             async Task Load()
             {
@@ -149,8 +195,12 @@ public sealed partial class MainWindow
             refreshKey.Invoked += async (_, e) => { e.Handled = true; await GuardAsync(Load); };
             chooser.KeyboardAccelerators.Add(searchKey);
             chooser.KeyboardAccelerators.Add(refreshKey);
-            chooser.Content = Stack(Note("Pick a process in this Windows session. Closing a window may leave it running. A restart counts as an exit."),
-                find, Row(refresh, status, new Grid()), list);
+            var results = Stack(status, columns, list);
+            results.Spacing = 6;
+            list.MaxHeight = Math.Clamp(Root.ActualHeight - 385, 112, 310);
+            results.MinHeight = 110;
+            chooser.Content = Stack(Note("Select a process from this Windows session. Closing its window may leave it running. A restart counts as an exit."),
+                Beside(find, refresh), results);
             chooser.Opened += async (_, _) =>
             {
                 await GuardAsync(Load);
@@ -166,48 +216,69 @@ public sealed partial class MainWindow
     {
         string[] modes = ["timer", "until", "manual"];
         string[] guards = ["20", "10", "30", "50", "plugged", "off"];
-        var power = Label("Checking power…");
-        var battery = new ProgressBar { Minimum = 0, Maximum = 100, Visibility = Visibility.Collapsed };
-        AutomationProperties.SetName(battery, "Battery charge");
-        var idleStatus = Note("No active request. Normal sleep settings apply until you start.");
+        var readings = new List<(TextBlock Source, ProgressBar Battery)>();
+        Panel Commands(params UIElement[] actions)
+        {
+            var source = RustyUi.Cell("Checking power…");
+            var battery = new ProgressBar { Maximum = 100, Visibility = Visibility.Collapsed };
+            AutomationProperties.SetName(battery, "Battery charge");
+            readings.Add((source, battery));
+            var power = Stack(source, battery);
+            power.Spacing = 2;
+            power.Margin = new(0, 4, 6, 0);
+            return RustyUi.Toolbar([power, .. actions]);
+        }
+        Task ToSession() { GoTo(0); return Task.CompletedTask; }
+        var idleStatus = Note("No active request. Windows sleep settings apply until you start.");
+        var viewRecent = ActionButton("Recent sessions", () => { GoTo(1); return Task.CompletedTask; });
+        viewRecent.Visibility = Visibility.Collapsed;
         var warning = new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Warning };
-        var screen = new ToggleSwitch { Header = "Prevent idle sleep", OffContent = "PC only", OnContent = "PC + screen" };
-        var screenHelp = Note("Let the display sleep normally.");
-        var mode = new ComboBox { Header = "Duration", ItemsSource = new[] { "Timer", "Until time", "No timer" },
+        var screen = new ToggleSwitch { OffContent = "PC only", OnContent = "PC + screen" };
+        AutomationProperties.SetName(screen, "Keep the display on as well as the PC");
+        var screenHelp = Note("", muted: true);
+        var mode = new ComboBox { Header = "Duration", MinWidth = 0, ItemsSource = new[] { "Timer", "Until time", "No timer" },
             SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var minutes = new TextBox { Header = "Minutes · 1–1440", Text = "60", MaxLength = 12 };
-        var presets = Actions();
+        var presets = RustyUi.Toolbar();
+        presets.VerticalAlignment = VerticalAlignment.Bottom;
+        var lengths = new List<(ToggleButton Button, string Value)>();
         foreach (var (value, label) in new[] { (15, "15m"), (30, "30m"), (60, "1h"), (120, "2h"), (240, "4h") })
         {
-            var preset = new Button { Content = label, Padding = new Thickness(9, 5, 9, 5) };
+            var preset = new ToggleButton { Content = label, Padding = new Thickness(9, 5, 9, 5) };
             AutomationProperties.SetName(preset, $"Set timer to {value} minutes");
-            preset.Click += (_, _) => minutes.Text = value.ToString();
+            preset.Click += (_, _) =>
+            {
+                minutes.Text = value.ToString();
+                preset.IsChecked = true;
+            };
+            lengths.Add((preset, value.ToString()));
             presets.Children.Add(preset);
         }
-        var timerFields = Stack(minutes, presets);
+        var timerFields = RustyUi.Pair(minutes, presets, 394, .59);
         var nextHour = DateTimeOffset.UtcNow.AddHours(1).ToLocalTime();
         var until = new TimePicker
         {
-            Header = "Next local time", ClockIdentifier = "24HourClock",
+            Header = "Next local time", ClockIdentifier = "24HourClock", MinWidth = 0,
             Time = new TimeSpan(nextHour.Hour, nextHour.Minute, 0), Visibility = Visibility.Collapsed
         };
-        var preview = Note("Checking your schedule…");
+        var preview = Note("");
+        var schedule = RustyUi.Inset(preview);
         var guard = new ComboBox
         {
-            Header = "Battery protection", HorizontalAlignment = HorizontalAlignment.Stretch,
+            Header = "Battery protection", HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0,
             ItemsSource = new[] { "Stop at 20% on battery", "Stop at 10% on battery", "Stop at 30% on battery",
                 "Stop at 50% on battery", "Stop if unplugged", "No battery rule" }, SelectedIndex = 0
         };
+        var guardHelp = Note("", muted: true);
         var watchApp = Note("Optionally stop when one specific process exits.");
         var clear = new Button { Content = "Clear", Visibility = Visibility.Collapsed };
+        AutomationProperties.SetName(clear, "Clear app exit condition");
         JsonElement? selected = null;
         var start = new Button { Content = "Start session", IsEnabled = false, Style = StyleFor("AccentButtonStyle") };
         var stop = new Button { Content = "Stop now", Visibility = Visibility.Collapsed, Style = StyleFor("AccentButtonStyle") };
         var recentStop = new Button { Content = "Stop now", Visibility = Visibility.Collapsed, Style = StyleFor("AccentButtonStyle") };
         var guideStop = new Button { Content = "Stop now", Visibility = Visibility.Collapsed, Style = StyleFor("AccentButtonStyle") };
-        var recentPower = Label("");
-        var guidePower = Label("");
-        var guideLive = Note("");
+        var guideLive = Note("Checking the session…");
         var guideWarning = new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Warning };
         var recentWarning = new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Warning };
         var extend = new Button { Content = "Add 15 min" };
@@ -216,47 +287,65 @@ public sealed partial class MainWindow
         foreach (var action in new[] { stop, recentStop, guideStop })
             ToolTipService.SetToolTip(action, "End the active session (Ctrl+.)");
         var toggleDisplay = new Button();
-        var liveMode = Heading("");
-        var digits = new TextBlock { FontSize = 52, HorizontalAlignment = HorizontalAlignment.Center };
+        var liveMode = RustyUi.Cell("", muted: true);
+        var modeBadge = RustyUi.Inset(liveMode);
+        modeBadge.Padding = new(9, 3, 9, 3);
+        var digits = RustyUi.Cell("", numeric: true);
+        digits.FontSize = 36;
+        digits.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        digits.TextAlignment = TextAlignment.Center;
         var span = Note("");
-        span.HorizontalAlignment = HorizontalAlignment.Center;
+        span.TextAlignment = TextAlignment.Center;
         var meter = new ProgressBar { Maximum = 100 };
         AutomationProperties.SetName(meter, "Session progress");
-        var liveDetails = Note("");
-        var live = Stack(Card(Stack(liveMode, digits, span, meter, Actions(extend, toggleDisplay))),
-            Card(Stack(Heading("Stop conditions"), liveDetails)),
-            Note("Minimize to keep running. Stop or exit to release the request. This will not put your PC to sleep."));
+        var started = Note("", numeric: true);
+        var batteryRule = Note("");
+        var exitRule = Note("");
+        batteryRule.TextAlignment = exitRule.TextAlignment = TextAlignment.Right;
+        Grid Detail(string label, TextBlock value) => RustyUi.Cells((Note(label, muted: true), 1), (value, 2.3));
+        var countdown = Card(Stack(Beside(Heading("Request active"), modeBadge), digits, meter, span,
+            RustyUi.Toolbar(extend, toggleDisplay)));
+        var conditions = Card(Stack(Heading("Session details"), Detail("Started", started),
+            Detail("Battery", batteryRule), Detail("App exit", exitRule),
+            Note("The first stop condition ends this request. You can also stop it from any page with Ctrl+.", muted: true)));
+        var live = Stack(RustyUi.Pair(countdown, conditions, 658, 1.1),
+            Note("Minimize to keep running. Stopping or closing Awake releases the request without putting your PC to sleep.", muted: true));
         live.Visibility = Visibility.Collapsed;
         var sessions = Stack();
+        var previous = Card(sessions);
+        previous.Visibility = Visibility.Collapsed;
+        var empty = RustyUi.Empty("\uE81C", "No completed sessions",
+            "Start a session to see how long it ran and what stopped it.");
+        empty.Visibility = Visibility.Collapsed;
         var recentSummary = Note("The last 20 completed sessions, only in this window.");
-        var history = Stack(recentWarning, recentSummary, sessions);
+        var history = Stack(recentWarning, Beside(recentSummary, ActionButton("Go to Session", ToSession)), empty, previous);
         var guide = Stack(guideWarning, guideLive,
-            Card(Stack(Heading("A temporary power request"),
-                Note("PC only prevents automatic idle sleep. PC + screen also asks Windows to keep the display on. Minimize to keep the session running. Closing Awake releases the request. Stop does not force sleep."),
-                Note("Manual sleep, screen savers, lid actions, policy, critical battery and Modern Standby limits may still override the request. Awake never changes your power plan or simulates activity."))),
-            Card(Stack(Heading("The first stop condition wins"),
-                Note("Pick a 1–1440 minute timer or the next occurrence of a local clock time. Until time can be tomorrow. A skipped time is rejected; moving the clock back never makes an active request last longer."),
-                Note("No timer can run indefinitely. Battery protection ends a session if Windows cannot verify the required power information. A percentage cutoff only applies on battery."))),
-            Card(Stack(Heading("Choose a running app"),
-                Note("Pick the exact name and PID from this Windows session. Protected processes may be unavailable. Closing a window may leave the app running. A restarted app is a new instance and must be selected again."))),
-            Card(Stack(Heading("Keyboard"),
-                Note("Ctrl+Enter   Start on Session    ·    Ctrl+.   Stop from any page    ·    Ctrl+E   Add 15 minutes\nCtrl+F   Find an app    ·    F5   Refresh    ·    Ctrl+1–3   Switch pages    ·    Ctrl+B   Toggle sidebar"))),
-            ActionButton("Back to Session", () => { GoTo(0); return Task.CompletedTask; }));
+            GuideContent(), ActionButton("Back to Session", ToSession));
         var gate = new SemaphoreSlim(1, 1);
         bool active = false, sending = false, canExtend = false, displayOn = false;
         string historyKey = "";
         long? expected = null;
         AwakeDraft? ready = null;
+        string GuardValue() => guards[Math.Max(0, guard.SelectedIndex)];
         AwakeDraft Draft() => new(screen.IsOn, modes[Math.Max(0, mode.SelectedIndex)], minutes.Text,
-            until.Time.ToString(@"hh\:mm"), guards[Math.Max(0, guard.SelectedIndex)], selected);
+            until.Time.ToString(@"hh\:mm"), GuardValue(), selected);
         void Invalidate()
         {
             ready = null;
             start.IsEnabled = false;
-            screenHelp.Text = screen.IsOn ? "Keep the display on too. This uses more power." : "Let the display sleep normally.";
+            screenHelp.Text = screen.IsOn ? "Prevent idle sleep and keep the display on. This uses more power."
+                : "Prevent idle sleep but let the display turn off normally.";
+            guardHelp.Text = GuardValue() switch
+            {
+                "off" => "Awake won’t stop for low battery or a disconnected charger. Windows safety limits still apply.",
+                "plugged" => "The charger must stay connected. A missing or unknown power source stops the session.",
+                _ => "The cutoff applies only on battery. Missing power information can block or end a session."
+            };
+            foreach (var (button, value) in lengths) button.IsChecked = minutes.Text.Trim() == value;
             timerFields.Visibility = ShowIf(mode.SelectedIndex == 0);
             until.Visibility = ShowIf(mode.SelectedIndex == 1);
             preview.Text = "Checking your schedule…";
+            schedule.Visibility = Visibility.Visible;
         }
         var choose = new Button { Content = "Choose app…" };
         async Task Pick()
@@ -286,15 +375,16 @@ public sealed partial class MainWindow
         minutes.TextChanging += (_, _) => Invalidate();
         until.TimeChanged += (_, _) => Invalidate();
         guard.SelectionChanged += (_, _) => Invalidate();
-        var controls = Pair(
-            Card(Stack(Heading("Keep awake"), screen, screenHelp, mode, timerFields, until, preview)),
-            Card(Stack(Heading("Stop conditions"), battery, guard,
-                Note("The first condition wins. A battery rule blocks or ends a session if Windows cannot verify power."),
-                Heading("App exit"), watchApp, Actions(choose, clear))));
+        Invalidate();
+        var controls = RustyUi.Pair(
+            Card(Stack(Beside(Heading("Keep awake"), screen), screenHelp, mode, timerFields, until, schedule)),
+            Card(Stack(Heading("Stop conditions"), guard, guardHelp,
+                Heading("App exit"), watchApp, RustyUi.Toolbar(choose, clear))), 664, 1.1);
         var setup = new ContentControl
         {
-            HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = Stack(idleStatus, controls,
-                Note("No power plan changes or simulated activity. Manual sleep, locking, lid actions and Windows policies still apply."))
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = Stack(RustyUi.Inset(Beside(idleStatus, viewRecent)), controls,
+                Note("The first stop condition wins. Awake never changes your power plan or simulates activity. Manual sleep, locking, lid actions and Windows policies still apply.", muted: true))
         };
         var sessionPage = new ScrollViewer { Content = Stack(warning, setup, live) };
 
@@ -304,27 +394,31 @@ public sealed partial class MainWindow
             if (key == historyKey) return;
             historyKey = key;
             sessions.Children.Clear();
-            if (rows.GetArrayLength() == 0)
-                sessions.Children.Add(Card(Stack(Heading("No completed sessions"),
-                    Note("Start a session to see its duration and the reason it ended here."))));
-            foreach (var row in rows.EnumerateArray())
+            bool any = rows.GetArrayLength() > 0;
+            previous.Visibility = viewRecent.Visibility = ShowIf(any);
+            empty.Visibility = ShowIf(!any);
+            if (!any)
             {
-                var entry = Stack(Heading($"{Text(row, "elapsed")}   ·   {Mode(Flag(row, "screen"))}"),
-                    Caption($"Started {Text(row, "started")}"), Note(Text(row, "reason")));
-                if (Text(row, "process") is { Length: > 0 } process) entry.Children.Add(Note($"Watched {process}"));
-                sessions.Children.Add(Card(entry));
+                idleStatus.Text = "No active request. Windows sleep settings apply until you start.";
+                return;
             }
-            if (rows.GetArrayLength() > 0)
-                idleStatus.Text = $"Last session · {Text(rows[0], "elapsed")} · {Text(rows[0], "reason")}";
+            sessions.Children.Add(RustyUi.Inset(SessionColumns(Caption("Started"), Caption("Request"),
+                Caption("Stop reason"), RustyUi.Cell("Elapsed", numeric: true, muted: true))));
+            foreach (var row in rows.EnumerateArray()) sessions.Children.Add(SessionRow(row));
+            idleStatus.Text = $"Last session · {Text(rows[0], "elapsed")} · {Text(rows[0], "reason")}";
         }
 
         void Render(JsonElement result, AwakeDraft draft)
         {
             var charge = result.GetProperty("percent");
             bool hasBattery = charge.ValueKind == JsonValueKind.Number;
-            power.Text = recentPower.Text = guidePower.Text = Text(result, "source") + (hasBattery ? $" · {charge}%" : "");
-            battery.Visibility = ShowIf(hasBattery);
-            if (hasBattery) battery.Value = charge.GetInt32();
+            string source = Text(result, "source") + (hasBattery ? $" · {charge}%" : "");
+            foreach (var (power, battery) in readings)
+            {
+                power.Text = source;
+                battery.Visibility = ShowIf(hasBattery);
+                if (hasBattery) battery.Value = charge.GetInt32();
+            }
             var session = result.GetProperty("active");
             active = session.ValueKind == JsonValueKind.Object;
             History(result.GetProperty("history"));
@@ -338,26 +432,29 @@ public sealed partial class MainWindow
             if (active)
             {
                 displayOn = Flag(session, "screen");
-                liveMode.Text = $"Request active   ·   {Mode(displayOn)}";
+                liveMode.Text = Mode(displayOn);
                 digits.Text = Text(session, "clock");
-                Title = $"{digits.Text} · {Mode(displayOn)} — Rusty Awake Preview";
+                Title = $"{digits.Text} · {Mode(displayOn)} — Rusty Awake";
                 span.Text = Text(session, "caption");
                 var progress = session.GetProperty("progress");
+                AutomationProperties.SetName(digits, $"{(progress.ValueKind == JsonValueKind.Number ? "Remaining" : "Elapsed")}: {digits.Text}");
                 meter.Visibility = ShowIf(progress.ValueKind == JsonValueKind.Number);
                 if (progress.ValueKind == JsonValueKind.Number) meter.Value = progress.GetDouble();
                 canExtend = Flag(session, "can_extend");
                 extend.Visibility = ShowIf(Flag(session, "timer"));
                 toggleDisplay.Content = displayOn ? "Allow screen sleep" : "Keep screen on";
-                liveDetails.Text = $"Started {Text(session, "started")}\n{Text(session, "guard")}";
-                if (Text(session, "process") is { Length: > 0 } process) liveDetails.Text += $"\nStop on exit · {process}";
+                started.Text = Text(session, "started");
+                batteryRule.Text = Text(session, "guard");
+                exitRule.Text = Text(session, "process") is { Length: > 0 } process ? process : "Not watching an app";
             }
             else
             {
-                Title = "Rusty Awake Preview";
+                Title = "Rusty Awake";
                 var proposal = result.GetProperty("preview");
                 if (proposal.ValueKind == JsonValueKind.Object && draft == Draft())
                 {
                     preview.Text = Text(proposal, "caption");
+                    schedule.Visibility = ShowIf(preview.Text.Length != 0);
                     var deadline = proposal.GetProperty("deadline");
                     expected = deadline.ValueKind == JsonValueKind.Number ? deadline.GetInt64() : null;
                     string issue = Text(proposal, "warning");
@@ -444,9 +541,9 @@ public sealed partial class MainWindow
         guideStop.Click += async (_, _) => await GuardAsync(() => Send("stop"));
         extend.Click += async (_, _) => await GuardAsync(() => Send("extend"));
         toggleDisplay.Click += async (_, _) => await GuardAsync(() => Send("screen"));
-        AddPage("Session", "\uE7E8", sessionPage, View, Actions(power, start, stop));
-        AddPage("Recent", "\uE81C", new ScrollViewer { Content = history }, View, Actions(recentPower, recentStop));
-        AddPage("Guide", "\uE946", new ScrollViewer { Content = guide }, View, Actions(guidePower, guideStop));
+        AddPage("Session", "\uE7E8", sessionPage, View, Commands(start, stop));
+        AddPage("Recent", "\uE81C", new ScrollViewer { Content = history }, View, Commands(recentStop));
+        AddPage("Guide", "\uE946", new ScrollViewer { Content = guide }, View, Commands(guideStop));
         AddAccelerator(VirtualKey.F5, VirtualKeyModifiers.None, async () => await GuardAsync(View));
         AddAccelerator(VirtualKey.F, VirtualKeyModifiers.Control, async () =>
         {
