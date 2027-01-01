@@ -48,9 +48,16 @@ Use Windows 10 or 11. If the app is already running, use its taskbar button.
 
 ## Privacy and limits
 
-Awake runs offline. It reads Windows power status and, when you open the picker, checks accessible processes in your Windows session by name, PID and creation time. Protected processes may be unavailable. Selections and session history stay in memory. `%LOCALAPPDATA%\Rusty\Awake.WinUI` holds only appearance preferences and a single-instance lock. No account, telemetry or network access is required.
+Awake works offline. It reads Windows power status and, when you open the picker, checks accessible processes in your Windows session by name, PID and creation time. Protected processes may be unavailable. Selections and session history stay in memory. `%LOCALAPPDATA%\Rusty\Awake.WinUI` holds appearance preferences, optional update settings and results, and a single-instance lock. No account, telemetry or network access is required.
 
 Awake uses the documented `PowerCreateRequest`, `PowerSetRequest` and `PowerClearRequest` APIs with a process-owned handle. An active request is not a guarantee: manual sleep, locking, screen savers, lid actions, critical battery, policy and Modern Standby restrictions still apply. While running, a worker checks battery and process conditions about once a second even when minimized. Timers use elapsed time; a clock adjustment can shorten but never extend an **Until time** session. A skipped daylight-saving time is rejected. The app never automatically starts or restores a session.
+
+## App updates
+
+**App updates > Check for updates** compares this copy with the latest stable release on GitHub.
+Turn on **Check automatically** for daily checks while the app is open and an in-app notice for each new version.
+Checks are optional and off by default. They request only this app's public release address, never upload
+your files or install anything. Check preferences and results are saved locally.
 
 ## Worksets and offline guide
 
